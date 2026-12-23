@@ -1,0 +1,59 @@
+# qwen-cli — Qwen/Bailian quota bridge + `bl` CLI gateway.
+#
+# Internal-only: joins the docker `nginxNet` network and publishes no host port.
+# serverhome nginx exposes it to loopback/LAN/tailnet as `/qwen-cli/`.
+services:
+  qwen-cli:
+    build: .
+    image: qwen-cli:local
+    container_name: qwen-cli
+    restart: unless-stopped
+    init: true
+    # Run as the host account that owns the cookie/CLI files (0600 secrets need
+    # no DAC-bypass capability).
+    user: "${QWEN_CLI_UID:-1000}:${QWEN_CLI_GID:-1000}"
+    read_only: true
+    tmpfs:
+      - /tmp:size=8m,mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      HOME: /home/bridge
+      QWEN_CLI_ACCOUNTS: /config/accounts.json
+      QWEN_CLI_COOKIE_DIR: /run/qwen-cli/cookies
+      QWEN_CLI_BL_BIN: /home/dr/.local/share/bailian-cli/current/bl
+      QWEN_CLI_SKILLS_DIR: /home/bridge/.bailian/skills
+      QWEN_CLI_TOKEN_CACHE_TTL: "${QWEN_CLI_TOKEN_CACHE_TTL:-10}"
+      QWEN_CLI_FREE_CACHE_TTL: "${QWEN_CLI_FREE_CACHE_TTL:-120}"
+      QWEN_CLI_HTTP_TIMEOUT: "${QWEN_CLI_HTTP_TIMEOUT:-8}"
+      QWEN_CLI_BL_TIMEOUT: "${QWEN_CLI_BL_TIMEOUT:-12}"
+    volumes:
+      # Account registry (no secrets; cookie files are referenced by name).
+      - ./accounts.json:/config/accounts.json:ro
+      # Cookie files live in ./cookies (gitignored), mode 600 on the host.
+      - ./cookies:/run/qwen-cli/cookies:ro
+      # Official Bailian CLI OAuth profiles and installed skills, shared rw so
+      # `bl` can refresh its own OAuth state.
+      - /home/dr/.bailian:/home/bridge/.bailian
+      # CLI binary tree, read-only (update it on the host with `bl update`).
+      # Mounted at the same absolute path so the host `current` symlink resolves.
+      - /home/dr/.local/share/bailian-cli:/home/dr/.local/share/bailian-cli:ro
+    networks:
+      - nginxNet
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:4101/healthz',timeout=4)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+    logging:
+      driver: json-file
+      options:
+        max-size: "1m"
+        max-file: "1"
+
+networks:
+  nginxNet:
+    external: true

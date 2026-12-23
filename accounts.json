@@ -1,0 +1,27 @@
+{
+  "accounts": [
+    {
+      "name": "main",
+      "label": "Qwen Token Plan",
+      "profile": "token-plan",
+      "cookie": { "file": "qwen-console-cookie", "console": "qianwen" },
+      "tokenPlan": true,
+      "freeTier": false
+    },
+    {
+      "name": "mintgreen",
+      "label": "Mintgreen",
+      "profile": "qwen-mintgreen",
+      "cookie": { "file": "qwen-console-cookie-mintgreen", "console": "bailian" },
+      "tokenPlan": true,
+      "freeTier": true
+    },
+    {
+      "name": "qwen-payg",
+      "label": "Qwen PAYG",
+      "profile": "qwen-payg",
+      "tokenPlan": false,
+      "freeTier": true
+    }
+  ]
+}
