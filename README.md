@@ -84,6 +84,7 @@ Current accounts:
 | `main` | yes | no | qianwen console cookie (`qwen-console-cookie`), profile `token-plan` |
 | `mintgreen` | yes | yes | bailian console cookie (`qwen-console-cookie-mintgreen`), profile `qwen-mintgreen` |
 | `qwen-payg` | no | yes | profile `qwen-payg` |
+| `zcore` | yes | no | bailian console cookie (`qwen-console-cookie-zcore`), OAuth profile `qwen-zcore` |
 
 When an account has both a cookie and a CLI profile, both paths run in parallel
 and the first valid answer wins. Add or remove accounts by editing
