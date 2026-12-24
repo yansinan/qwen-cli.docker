@@ -393,7 +393,18 @@ def cli_free_reading(profile: str, account: str) -> dict:
         and not isinstance(row.get('remainingPercent'), bool)
     ]
     if not rows:
-        raise RuntimeError('no Text free-tier rows')
+        # A console can legitimately report zero Text free-tier rows (e.g. an
+        # account that only has Vision/Audio free quotas). Keep the account in
+        # the snapshot instead of failing the whole Free aggregate.
+        return {
+            'account': account,
+            'status': 'ok',
+            'remainingPercent': 100.0,
+            'models': 0,
+            'usableModels': 0,
+            'totalTokens': 0,
+            'note': 'no Text free-tier models',
+        }
     weighted = []
     for row in rows:
         total = row.get('total')

@@ -72,6 +72,7 @@ LiteLLM MCP（aliyun_ecs / aliyun_oss，只读 ECS/OSS OpenAPI）
   - `main`：qianwen console cookie + profile `token-plan`，`tokenPlan=true`
   - `mintgreen`：bailian console cookie + profile `qwen-mintgreen`，`tokenPlan=true, freeTier=true`
   - `qwen-payg`：profile `qwen-payg`，`tokenPlan=false, freeTier=true`
+  - `zcore`：bailian console cookie + OAuth profile `qwen-zcore`，`tokenPlan=true, freeTier=true`；Text 免费额度为空（只返回 Vision 免费额度），`/quota/free` 以 `status=ok, models=0, remainingPercent=100, note=no Text free-tier models` 保留该账号
 - 同一账号的 cookie 与 CLI 两条路**并行竞速，先成功者胜**。`tokenPlan`/`freeTier` 决定参与哪类聚合；增加账号 = 改 `accounts.json` + 放 cookie（可选）+ 已有 `bl` profile，然后 `docker compose up -d`（无需 rebuild）。
 - Cookie 文件在仓库目录 `cookies/`（**gitignore**，600）：`qwen-console-cookie`（千问控制台）、`qwen-console-cookie-mintgreen`（百炼控制台）。2026-12-24 从 x1tablet 迁移，只维护这一份。
 - `./.bailian`（gitignored，容器 `/home/bridge/.bailian`，rw）：OAuth profiles + `skills/`（当前 27 个百炼 skill）。2026-12-24 从 x1tablet 可用状态复制并迁入本仓库；宿主机 `/home/dr/.bailian` 为指向仓库的软链（serverhome 旧配置备份在 `/home/dr/.bailian.bak-20261224-010617`）。

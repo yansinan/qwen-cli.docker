@@ -84,7 +84,12 @@ Current accounts:
 | `main` | yes | no | qianwen console cookie (`qwen-console-cookie`), profile `token-plan` |
 | `mintgreen` | yes | yes | bailian console cookie (`qwen-console-cookie-mintgreen`), profile `qwen-mintgreen` |
 | `qwen-payg` | no | yes | profile `qwen-payg` |
-| `zcore` | yes | no | bailian console cookie (`qwen-console-cookie-zcore`), OAuth profile `qwen-zcore` |
+| `zcore` | yes | yes | bailian console cookie (`qwen-console-cookie-zcore`), OAuth profile `qwen-zcore` |
+
+Free-tier rows with zero Text models (e.g. zcore, which has only Vision free quotas) are
+kept in the snapshot as `status: ok`, `models: 0`, `remainingPercent: 100` so the account
+stays visible to aggregators; `ai-balance-service` excludes model-less accounts from the
+weighted average.
 
 When an account has both a cookie and a CLI profile, both paths run in parallel
 and the first valid answer wins. Add or remove accounts by editing
