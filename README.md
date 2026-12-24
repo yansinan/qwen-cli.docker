@@ -1,14 +1,18 @@
 # qwen-cli.docker
 
-Internal Qwen / Bailian gateway on serverhome. One container, two jobs, served
-only on the docker `nginxNet` network (no published host port); serverhome
-nginx exposes it to loopback / LAN / tailnet as `/qwen-cli/`.
+Internal Qwen / Bailian / Aliyun gateway on serverhome. One container, three
+jobs, served only on the docker `nginxNet` network (no published host port);
+serverhome nginx exposes it to loopback / LAN / tailnet as `/qwen-cli/` and
+`/aliyun/`.
 
 1. **Quota bridge** for LiteLLM's `/quota/qwen` pass-through and the balance
    service: Token Plan and PAYG free-tier readings for any number of accounts
    declared in [`accounts.json`](accounts.json).
 2. **`bl` CLI gateway** for agents: profile listing, a read-only allow-listed
    command runner, and the locally installed Bailian skill docs.
+3. **Aliyun CLI / MCP gateway**: the static Alibaba Cloud CLI binary and its
+   OAuth profile live in this repo, and the container runs
+   `aliyun utils mcp-proxy` on 8088 exposed as `/aliyun/`.
 
 Source of truth: this repository is a submodule of
 [`yansinan/dockers`](https://github.com/yansinan/dockers) at
@@ -33,11 +37,18 @@ DSH balance plugin / any consumer
                         → LiteLLM pass-through /quota/qwen
                             → http://serverhome.tail2e6efb.ts.net:8081/qwen-cli/quota/qwen
                                 nginx 8081 /qwen-cli/ → http://qwen-cli:4101/
-                                    → qwen-cli container (this repo)
+                                    → qwen_cli.py in qwen-cli container (this repo)
+
+LiteLLM MCP server (aliyun_ecs / aliyun_oss, tools from Alibaba Cloud OpenAPI)
+  → http://serverhome.tail2e6efb.ts.net:8081/aliyun/accounts/.../mcp
+      nginx 8081 /aliyun/ → http://qwen-cli:8088/
+          → aliyun utils mcp-proxy in the same qwen-cli container
 ```
 
 - `nginx` container runs on `nginxNet`; `qwen-cli` joins `nginxNet` as
-  container name `qwen-cli` and publishes no host port.
+  container name `qwen-cli` and publishes no host port. Inside it,
+  `entrypoint.sh` runs `qwen_cli.py` on 4101 and `aliyun utils mcp-proxy` on
+  8088; if either exits the container stops and Docker restarts both.
 - nginx route lives in
   `/srv/dockers/nginx.docker/conf.d/14-ai-balance-internal.conf` (`listen 8081`,
   allowlist 127.0.0.1 / 172.16.0.0/12 / 100.64.0.0/10 / 192.168.1.0/24):
@@ -47,6 +58,10 @@ DSH balance plugin / any consumer
   the shared DB row, applied through `POST /config/update`; do not use the
   container network name in the target because the same DB config is shared
   with Helix's LiteLLM). `/quota/qwen/sectoken` was removed.
+- nginx route `/aliyun/` → `http://qwen-cli:8088/` (prefix stripped) exposes
+  the Aliyun MCP proxy; exact `/aliyun` redirects to `/aliyun/`. The old
+  `/aliyun-mcp/` route and the separate `aliyun-cli.docker` container/repo were
+  removed on 2026-12-24.
 - Public 80/443 nginx `/quota` and `/quota/qwen` cache locations are unchanged.
 
 ## Accounts
@@ -113,13 +128,20 @@ json --quiet` (the old `bl usage free` is deprecated in bl 2.25); the JSON is a
 `{items:[...]}` object, and a leading warning object may appear on stdout —
 parsers must skip warning objects.
 
-## Credentials and host mounts
+## Credentials and mounts
 
-| host path | container path | mode |
+All credentials now live in this repo directory (gitignored); the host keeps
+compatibility symlinks (`/home/dr/.bailian`, `/home/dr/.aliyun`,
+`/home/dr/.local/bin/aliyun` → repo paths), so host `bl`/`aliyun` continue to
+work against the same files.
+
+| repo path / host path | container path | mode |
 |---|---|---|
 | `./accounts.json` | `/config/accounts.json` | ro |
 | `./cookies/` (gitignored, 600) | `/run/qwen-cli/cookies/` | ro |
-| `/home/dr/.bailian` | `/home/bridge/.bailian` | rw (OAuth refresh + skills) |
+| `./.bailian/` (gitignored) | `/home/bridge/.bailian` | rw (Bailian OAuth refresh + skills) |
+| `./.aliyun/` (gitignored, 600 config) | `/home/bridge/.aliyun` | rw (Aliyun OAuth refresh + telemetry cache) |
+| `./bin/aliyun` (gitignored, 104 MB static Go 3.7.0) | `/usr/local/bin/aliyun` | ro |
 | `/home/dr/.local/share/bailian-cli` | same absolute path | ro (`current/bl` is v2.25.0) |
 
 - `cookies/qwen-console-cookie` = key 0 / Qianwen platform console cookie;
@@ -133,15 +155,58 @@ parsers must skip warning objects.
 - The `bl` binary is mounted at the same absolute path so the host `current`
   symlink resolves; update it on the host with `bl update` (inside-container
   auto-update cannot write the read-only mount and only warns).
+- `./.bailian` replaced host `/home/dr/.bailian`; `./.aliyun` replaced host
+  `/home/dr/.aliyun`; `./bin/aliyun` replaced host `/home/dr/.local/bin/aliyun`.
+  All three host paths are symlinks to the repo copies after the 2026-12-24
+  consolidation. `.dockerignore` keeps them out of the build context.
+
+## Aliyun CLI / MCP
+
+- Binary: Alibaba Cloud CLI **3.7.0** (`./bin/aliyun`, static x86-64 Go,
+  ~104 MB, no runtime libs). It is bind-mounted at `/usr/local/bin/aliyun`.
+- Auth: OAuth profile `default` in `./.aliyun/config.json` (mode OAuth, CN,
+  region `cn-hangzhou`, account root identity `1485550548588583`), created
+  2026-12-24 via `aliyun configure --mode OAuth`; profile is 0600 and refreshed
+  by the CLI automatically into the mounted `.aliyun/` dir.
+- Process: `entrypoint.sh` starts
+  `aliyun utils mcp-proxy --region-type CN --port 8088 --host 0.0.0.0 --no-browser --skip-mcp-oauth true`
+  next to `qwen_cli.py`. `--skip-mcp-oauth true` exchanges the OAuth profile's
+  STS token for an MCP token without a second browser flow. MCP proxy memory
+  measured ~22–25 MiB RSS (idle host probe ~44 MB).
+- MCP proxy lists 20 Alibaba Cloud OpenAPI MCP servers (410 tools total;
+  `cms` alone has 291). Paths look like
+  `/accounts/1485550548588583/system/<Product>/<server>/id/<id>/mcp` and are
+  stable across restarts.
+- LiteLLM registration (trimmed to actual usage): **only `aliyun_ecs`**
+  (5 read-only tools: DescribeInstances/InstanceStatus/Regions/
+  SecurityGroupAttribute/Zones) and **`aliyun_oss`** (10 read-only tools:
+  ListBuckets/ListObjectsV2/GetBucketStat/GetBucketInfo/ACL/policy etc), both
+  `allow_all_keys: true`, `auth_type: none`, active. URLs are
+  `http://serverhome.tail2e6efb.ts.net:8081/aliyun/accounts/1485550548588583/.../mcp`.
+  The earlier 9-server core set and all other product MCP servers are not
+  registered; add one with `POST /v1/mcp/server` using a path from
+  `docker logs qwen-cli`.
+- There is no dedicated domain/DNS/CDN/traffic MCP server among the 20; call the
+  `aliyun` CLI inside the container (or via host symlink) for those APIs.
+- CLI usage: `docker exec qwen-cli aliyun version`, `docker exec qwen-cli aliyun
+  configure list`, `docker exec qwen-cli aliyun ecs DescribeRegions --region
+  cn-hangzhou`. The host `/home/dr/.local/bin/aliyun` symlink still works.
+- DSH side: x1tablet `litellm-mcp-sync.timer` syncs all active LiteLLM MCP
+  servers daily at 02:15 (restarting dsh-web if rows change); only
+  `aliyun_ecs` / `aliyun_oss` appear there.
 
 ## Deploy (serverhome)
 
 ```sh
 cd /srv/dockers/qwen-cli.docker
-# cookie files (not in git): cookies/qwen-console-cookie{,-mintgreen}, mode 600
+# secrets (not in git): cookies/qwen-console-cookie{,-mintgreen} (600),
+# .bailian/ (Bailian OAuth+skills), .aliyun/ (Aliyun OAuth config.json 600),
+# bin/aliyun (static CLI binary)
 docker compose up -d --build
 curl -s http://serverhome.tail2e6efb.ts.net:8081/qwen-cli/healthz
 docker exec qwen-cli python -c "import urllib.request; print(urllib.request.urlopen('http://127.0.0.1:4101/quota/free', timeout=20).read()[:200])"
+docker exec qwen-cli aliyun configure list
+docker logs qwen-cli --tail 20   # MCP Proxy Server Started + 20 Aliyun servers
 ```
 
 Nginx changes: edit `/srv/dockers/nginx.docker/conf.d/...`, then
@@ -164,6 +229,13 @@ curl -s -X POST -H 'content-type: application/json' -d '{}' \
 curl -s -X POST -H 'content-type: application/json' \
   -d '{"args":["config","list","--output","json"]}' \
   http://serverhome.tail2e6efb.ts.net:8081/qwen-cli/bl/exec
+curl -s http://serverhome.tail2e6efb.ts.net:8081/qwen-cli/skills | head -c 300
+# Aliyun MCP via nginx (initialize) — use a path printed by docker logs qwen-cli:
+curl -s -X POST -H 'content-type: application/json' \
+  -H 'Accept: application/json, text/event-stream' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"probe","version":"1"}}}' \
+  'http://serverhome.tail2e6efb.ts.net:8081/aliyun/accounts/1485550548588583/system/Ecs/ecs-basic/id/pzyrO4EhBvw3XGkT/mcp'
+# LiteLLM registered MCP servers (aliyun_ecs / aliyun_oss) through /hermes/mcp/<server_id>
 # end to end: all providers ok, qwen from mintgreen, free weighted across qwen-payg + mintgreen
 curl -s https://litellm.tail2e6efb.ts.net/quota
 ```
@@ -179,5 +251,8 @@ curl -s https://litellm.tail2e6efb.ts.net/quota
   consumes `/quota`. Its x1tablet DSH profile links to
   `/home/dr/workspace/dsh-balance` (the directory must stay in place on
   x1tablet even though its old `gateway/` bridge was removed).
-- [`nginx.docker`](https://github.com/yansinan/nginx.docker) — `/qwen-cli/`
-  route and `ai_balance_pool` on serverhome.
+- [`nginx.docker`](https://github.com/yansinan/nginx.docker) — `/qwen-cli/`,
+  `/aliyun/` routes and `ai_balance_pool` on serverhome.
+- The former `aliyun-cli.docker` repo/container was deleted on 2026-12-24; its
+  binary, OAuth config and MCP proxy are now part of this repo/container. Its
+  skill lives at [`skills/aliyun-cli/SKILL.md`](skills/aliyun-cli/SKILL.md).

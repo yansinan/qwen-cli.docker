@@ -2,3 +2,6 @@
 cookies/
 __pycache__/
 *.pyc
+bin/
+.aliyun/
+.bailian/

@@ -5,6 +5,7 @@ RUN useradd --uid 1000 --home-dir /home/bridge --create-home --shell /usr/sbin/n
 
 WORKDIR /app
 COPY --chmod=644 qwen_cli.py /app/qwen_cli.py
+COPY --chmod=755 entrypoint.sh /entrypoint.sh
 
 ENV PYTHONUNBUFFERED=1 \
     HOME=/home/bridge \
@@ -15,9 +16,9 @@ ENV PYTHONUNBUFFERED=1 \
     QWEN_CLI_BL_BIN=/home/dr/.local/share/bailian-cli/current/bl \
     QWEN_CLI_SKILLS_DIR=/home/bridge/.bailian/skills
 
-EXPOSE 4101
+EXPOSE 4101 8088
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \
   CMD python -c "import urllib.request;urllib.request.urlopen('http://127.0.0.1:4101/healthz',timeout=4)" || exit 1
 
-CMD ["python", "/app/qwen_cli.py"]
+CMD ["/entrypoint.sh"]

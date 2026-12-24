@@ -1,7 +1,8 @@
-# qwen-cli — Qwen/Bailian quota bridge + `bl` CLI gateway.
+# qwen-cli — Qwen/Bailian quota bridge + `bl` CLI gateway + Aliyun CLI/MCP.
 #
 # Internal-only: joins the docker `nginxNet` network and publishes no host port.
-# serverhome nginx exposes it to loopback/LAN/tailnet as `/qwen-cli/`.
+# serverhome nginx exposes it to loopback/LAN/tailnet as `/qwen-cli/` (qwen_cli.py
+# on 4101) and `/aliyun/` (aliyun utils mcp-proxy on 8088).
 services:
   qwen-cli:
     build: .
@@ -34,10 +35,14 @@ services:
       - ./accounts.json:/config/accounts.json:ro
       # Cookie files live in ./cookies (gitignored), mode 600 on the host.
       - ./cookies:/run/qwen-cli/cookies:ro
-      # Official Bailian CLI OAuth profiles and installed skills, shared rw so
-      # `bl` can refresh its own OAuth state.
-      - /home/dr/.bailian:/home/bridge/.bailian
-      # CLI binary tree, read-only (update it on the host with `bl update`).
+      # Qwen/Bailian credentials and skills live in this repo (gitignored);
+      # shared rw so `bl` can refresh its own OAuth state.
+      - ./.bailian:/home/bridge/.bailian
+      # Aliyun CLI OAuth profile (gitignored) shared rw for token refresh; the
+      # static aliyun binary is mounted read-only from the repo's bin/ dir.
+      - ./.aliyun:/home/bridge/.aliyun
+      - ./bin/aliyun:/usr/local/bin/aliyun:ro
+      # Bailian `bl` binary tree, read-only (update it on the host with `bl update`).
       # Mounted at the same absolute path so the host `current` symlink resolves.
       - /home/dr/.local/share/bailian-cli:/home/dr/.local/share/bailian-cli:ro
     networks:

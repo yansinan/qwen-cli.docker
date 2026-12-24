@@ -1,0 +1,11 @@
+.git
+.env
+.env.example
+.aliyun
+.bailian
+bin
+cookies
+__pycache__
+*.pyc
+README.md
+skills
